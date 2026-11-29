@@ -52,8 +52,10 @@ py scripts/code2docx.py "demo.m" "demo.m：MATLAB 示例" --theme warm-paper --a
 
 用 `py scripts/code2docx.py --help` 查看参数。macOS 和 Linux 可将上述命令中的 `py` 换成 `python3`。
 
-## 在 Claude 中使用
+## 在支持 Agent Skills 的客户端使用
 
-将 `code-to-word-block` 文件夹压缩为 ZIP。若用 GitHub 的 **Download ZIP** 下载，先解压并把目录名改为 `code-to-word-block`，再打包。保留其中的 `SKILL.md`、`scripts/` 和 `requirements.txt`，然后在 Claude 的 **Customize → Skills** 上传。启用后可以调用 `/code-to-word-block`，或直接请 Claude 把源码排成 Word 代码附录。
+1. 下载或克隆本仓库，将目录命名为 `code-to-word-block`。保留根目录的 `SKILL.md`、`scripts/` 和 `requirements.txt`。
+2. 按客户端支持的方式导入整个目录。支持项目级 `.agents/skills/` 的客户端，可将目录放在 `.agents/skills/code-to-word-block/`。如果客户端要求 ZIP，请压缩整个 `code-to-word-block` 目录后再导入。
+3. 确认 Agent 可以执行 Python 3，并且运行环境已安装 [requirements.txt](requirements.txt) 中的依赖。启用后，按[对话示例](#在对话中选择配色)直接描述任务，或在客户端的技能列表中选择 `code-to-word-block`。
 
-触发条件、排版参数和验收步骤见 [SKILL.md](SKILL.md)。
+技能目录格式见 [Agent Skills 规范](https://agentskills.io/specification)。触发条件、排版参数和验收步骤见 [SKILL.md](SKILL.md)。
