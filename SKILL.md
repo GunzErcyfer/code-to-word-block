@@ -1,11 +1,11 @@
 ---
 name: "code-to-word-block"
-description: "把代码文本或 .py/.m 等源码文件转换成 Word 里的 LaTeX listings 风格代码块（行号在细边框外、语法着色），或追加到已有 docx。当用户要求\"把代码排成 word 代码块/附录代码\"、给出源码文件要排版、或要复刻论文里的代码块样式时使用。"
+description: "把代码文本和 .py/.m 源文件排成有框外行号的 Word 代码块，可新建或追加到已有 docx。支持默认、VS Code 深色、PyCharm 浅色和暖纸色。用户要求排版代码附录、转换源码或指定代码块配色时使用。"
 ---
 
 # 代码转 Word 代码块（LaTeX listings 风格）
 
-把一段代码文本或 `.py` / `.m` 源文件排成 Word 里的代码块：行号在细边框外右侧对齐、注释绿、字符串品红、关键字蓝，中文宋体、西文等宽。可新建文档，也可直接追加到已有 `.docx` 末尾。
+把一段代码文本或 `.py` / `.m` 源文件排成 Word 里的代码块，行号在细边框外右侧对齐，中文宋体，西文等宽。可新建文档，也可直接追加到已有 `.docx` 末尾。
 
 ## 什么时候用
 
@@ -20,6 +20,21 @@ description: "把代码文本或 .py/.m 等源码文件转换成 Word 里的 LaT
 ```bash
 python -m pip install -r requirements.txt
 ```
+
+## 在对话中选择配色
+
+根据用户在当前任务里说的配色名称或编号，给脚本传入 `--theme <编号>`。
+
+| 用户说的配色 | 脚本编号 |
+|---|---|
+| 默认、原配色 | `default` |
+| VS Code 深色、VS Code Dark+ | `vscode-dark` |
+| PyCharm 浅色、PyCharm Classic Light | `pycharm-light` |
+| 暖纸色、米白底 | `warm-paper` |
+
+例如，用户说「用暖纸色把这个 .m 文件追加到 Word 附录」，就传入 `--theme warm-paper` 和 `--append`。用户直接给出编号时按编号执行，省略配色时使用 `default`。如果名称无法对应上表，列出四套配色请用户选择。追加时只给新增的代码块应用本次配色。
+
+详见 [Word 效果预览](README.md#word-效果预览)。
 
 ## 用法
 
@@ -38,7 +53,7 @@ plot(t,sin(t));" "sinc_plot.m：绘制正弦" matlab
 python scripts/code2docx.py 代码.py "config.py：常量定义" --out 结果.docx --title "附录 2：核心代码"
 
 # 追加到已有文档末尾
-python scripts/code2docx.py 代码.m "step.m：阶跃响应" --append 已有.docx --out 新文档.docx
+python scripts/code2docx.py 代码.m "step.m：阶跃响应" --append 已有.docx --out 新文档.docx --theme warm-paper
 ```
 
 ## 版式规格
@@ -47,14 +62,14 @@ python scripts/code2docx.py 代码.m "step.m：阶跃响应" --append 已有.doc
 |---|---|
 | 页面 | A4，左右边距 75.6pt，上下 72pt |
 | 代码 | 等宽 9pt（中文宋体），单倍行距（可切 exact 10.5pt） |
-| 行号 | Times New Roman 8pt，灰色 #808080，右对齐，排在边框外 |
-| 边框 | 0.375pt 黑色细线，代码区左右 87.5–515.3pt |
+| 行号 | Times New Roman 8pt，默认灰色 #808080，右对齐，排在边框外 |
+| 边框 | 0.375pt 细线，默认黑色，代码区左右 87.5–515.3pt |
 | 代码列 | 行号列 16pt + 代码列 427.8pt，表格左缩进 −4.1pt |
 | 框内留白 | 上 1.95 / 下 0.9 / 左 3.1 / 右 3.4pt（行号列右侧 6.8pt） |
 | 小标题 | 文件名等宽粗体 12pt + 中文黑体 12pt，与代码框同页 |
 | 页脚 | 居中页码，Times New Roman 12pt |
 
-配色：注释 `#008000`，字符串/文档字符串 `#BF00BF`，关键字与内置函数 `#0000FF`，其余黑色。
+默认配色使用白底，注释 `#008000`，字符串和文档字符串 `#BF00BF`，关键字与内置函数 `#0000FF`，其余代码用黑色。其他配色沿用相同的语法分类。
 
 ## 关键实现要点（踩过的坑）
 

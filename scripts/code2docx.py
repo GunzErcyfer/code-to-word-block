@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 把代码文件（.py/.m/任意文本）排成 LaTeX listings 风格的 Word 代码块：
-行号在细边框外右侧对齐，注释绿 / 字符串品红 / 关键字蓝，中文宋体、西文等宽。
+行号在细边框外右侧对齐，中文宋体、西文等宽，可用 --theme 选择配色。
 
 用法：
     python code2docx.py 代码.py "文件名：说明"            # 新建，自动判断 .py/.m
@@ -12,6 +12,8 @@
 import os
 import re
 import sys
+from dataclasses import dataclass
+from typing import Optional
 
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -28,11 +30,47 @@ CODE_SIZE = 9.0                    # 代码字号 pt
 NUM_SIZE = 8.0                     # 行号字号 pt
 LINE_MODE = 'single'               # 'single' 真单倍行距；'exact' 固定 10.5pt（中文行不会被撑高）
 LINE_PT = 10.5                     # exact 模式的行距
-NUM_COLOR = RGBColor(0x80, 0x80, 0x80)
 COLOR_BLACK = RGBColor(0x00, 0x00, 0x00)
-COLOR_COMMENT = RGBColor(0x00, 0x80, 0x00)
-COLOR_STRING = RGBColor(0xBF, 0x00, 0xBF)
-COLOR_KEYWORD = RGBColor(0x00, 0x00, 0xFF)
+
+
+@dataclass(frozen=True)
+class CodePalette:
+    text: RGBColor
+    keyword: RGBColor
+    comment: RGBColor
+    string: RGBColor
+    line_number: RGBColor
+    background: Optional[str]
+    border: str
+
+
+def _palette(*, text, keyword, comment, string, line_number,
+             background=None, border='000000'):
+    return CodePalette(
+        text=RGBColor.from_string(text),
+        keyword=RGBColor.from_string(keyword),
+        comment=RGBColor.from_string(comment),
+        string=RGBColor.from_string(string),
+        line_number=RGBColor.from_string(line_number),
+        background=background,
+        border=border,
+    )
+
+
+THEMES = {
+    'default': _palette(text='000000', keyword='0000FF', comment='008000',
+                        string='BF00BF', line_number='808080'),
+    'vscode-dark': _palette(text='D4D4D4', keyword='569CD6', comment='6A9955',
+                            string='CE9178', line_number='6A6A6A',
+                            background='1E1E1E', border='595959'),
+    'pycharm-light': _palette(text='202530', keyword='000080', comment='646E7B',
+                              string='067D17', line_number='626C78',
+                              background='F4F7FB', border='93A2B2'),
+    'warm-paper': _palette(text='332B25', keyword='8A4540', comment='685A43',
+                           string='1F5C51', line_number='746146',
+                           background='FAF2E3', border='A99676'),
+}
+DEFAULT_PALETTE = THEMES['default']
 
 NUM_COL_PT = 16.0                  # 行号列宽（8pt 的两位数不换行）
 CODE_COL_PT = 427.8                # 代码列宽（含左右边框）
@@ -146,24 +184,24 @@ def code_para(p):
 
 
 # ---------------------------------------------------------------- 语法着色
-def split_words(text, keywords, builtins):
+def split_words(text, keywords, builtins, palette=DEFAULT_PALETTE):
     segs = []
     for piece in re.split(r'(\w+)', text):
         if not piece:
             continue
         if piece in keywords or piece in builtins:
-            segs.append((piece, COLOR_KEYWORD))
+            segs.append((piece, palette.keyword))
         else:
-            segs.append((piece, COLOR_BLACK))
+            segs.append((piece, palette.text))
     return segs
 
 
-def highlight_python(lines):
+def highlight_python(lines, palette=DEFAULT_PALETTE):
     out, in_doc = [], False
     for line in lines:
         quotes = line.count('"""')
         if in_doc or line.lstrip().startswith('"""'):
-            out.append([(line, COLOR_STRING)] if line else [])
+            out.append([(line, palette.string)] if line else [])
             if quotes % 2 == 1:
                 in_doc = not in_doc
             continue
@@ -172,22 +210,22 @@ def highlight_python(lines):
             ch = line[i]
             if ch == '"':
                 if buf:
-                    segs.extend(split_words(buf, PY_KEYWORDS, PY_BUILTINS)); buf = ''
+                    segs.extend(split_words(buf, PY_KEYWORDS, PY_BUILTINS, palette)); buf = ''
                 j = i + 1
                 while j < len(line) and line[j] != '"':
                     j += 1
                 j = min(j + 1, len(line))
-                segs.append((line[i:j], COLOR_STRING))
+                segs.append((line[i:j], palette.string))
                 i = j
             elif ch == '#':
                 if buf:
-                    segs.extend(split_words(buf, PY_KEYWORDS, PY_BUILTINS)); buf = ''
-                segs.append((line[i:], COLOR_COMMENT))
+                    segs.extend(split_words(buf, PY_KEYWORDS, PY_BUILTINS, palette)); buf = ''
+                segs.append((line[i:], palette.comment))
                 i = len(line)
             else:
                 buf += ch; i += 1
         if buf:
-            segs.extend(split_words(buf, PY_KEYWORDS, PY_BUILTINS))
+            segs.extend(split_words(buf, PY_KEYWORDS, PY_BUILTINS, palette))
         out.append(segs)
     return out
 
@@ -203,12 +241,12 @@ def _is_transpose(line, i):
     return prev.isalnum() or prev in "_)]}'."
 
 
-def highlight_matlab(lines):
+def highlight_matlab(lines, palette=DEFAULT_PALETTE):
     out, in_block = [], False
     for line in lines:
         stripped = line.strip()
         if in_block or stripped == '%{':
-            out.append([(line, COLOR_COMMENT)] if line else [])
+            out.append([(line, palette.comment)] if line else [])
             if stripped == '%{':
                 in_block = True
             elif stripped == '%}':
@@ -219,12 +257,12 @@ def highlight_matlab(lines):
             ch = line[i]
             if ch == '%':
                 if buf:
-                    segs.extend(split_words(buf, M_KEYWORDS, M_BUILTINS)); buf = ''
-                segs.append((line[i:], COLOR_COMMENT))
+                    segs.extend(split_words(buf, M_KEYWORDS, M_BUILTINS, palette)); buf = ''
+                segs.append((line[i:], palette.comment))
                 i = len(line)
             elif ch == "'" and not _is_transpose(line, i):
                 if buf:
-                    segs.extend(split_words(buf, M_KEYWORDS, M_BUILTINS)); buf = ''
+                    segs.extend(split_words(buf, M_KEYWORDS, M_BUILTINS, palette)); buf = ''
                 j = i + 1
                 while j < len(line):
                     if line[j] == "'":
@@ -234,12 +272,12 @@ def highlight_matlab(lines):
                         j += 1
                         break
                     j += 1
-                segs.append((line[i:j], COLOR_STRING))
+                segs.append((line[i:j], palette.string))
                 i = j
             else:
                 buf += ch; i += 1
         if buf:
-            segs.extend(split_words(buf, M_KEYWORDS, M_BUILTINS))
+            segs.extend(split_words(buf, M_KEYWORDS, M_BUILTINS, palette))
         out.append(segs)
     return out
 
@@ -272,7 +310,7 @@ def prep_table(table):
 
 
 def prep_cell(cell, width_pt, margins, bordered=False, v_align='bottom',
-              borders=('top', 'left', 'bottom', 'right')):
+              borders=('top', 'left', 'bottom', 'right'), palette=DEFAULT_PALETTE):
     tcPr = cell._tc.get_or_add_tcPr()
     for tag in ('tcW', 'tcBorders', 'tcMar', 'vAlign'):
         for old in tcPr.findall(qn('w:' + tag)):
@@ -283,10 +321,12 @@ def prep_cell(cell, width_pt, margins, bordered=False, v_align='bottom',
         for edge in ('top', 'left', 'bottom', 'right'):
             if edge in borders:
                 b.append(w_el(edge, val='single', sz=BORDER_SZ, space='0',
-                              color='000000'))
+                              color=palette.border))
             else:
                 b.append(w_el(edge, val='nil'))
         tcPr.append(b)
+        if palette.background is not None:
+            tcPr.append(w_el('shd', val='clear', color='auto', fill=palette.background))
     mar = w_el('tcMar')
     for edge, val in zip(('top', 'left', 'bottom', 'right'), margins):
         mar.append(w_el(edge, w=int(val * 20), type='dxa'))
@@ -343,9 +383,10 @@ def add_title(doc, title):
     style_run(p.add_run(title), HEAD_FONT, 12, bold=True)
 
 
-def add_block(doc, heading, code_text, lang='python', gap=6.6):
+def add_block(doc, heading, code_text, lang='python', gap=6.6, theme='default'):
     """追加一个「标题 + 带行号的代码框」。每行代码都是独立表格行，
     行号永远贴着自己那一行，单倍行距下中文行被撑高也不会错位。"""
+    palette = THEMES[theme]
     lines = code_text.replace('\t', '    ').rstrip('\n').split('\n')
     highlight = highlight_matlab if lang.lower() in ('matlab', 'm', 'octave') \
         else highlight_python
@@ -369,7 +410,7 @@ def add_block(doc, heading, code_text, lang='python', gap=6.6):
     table.autofit = False
     prep_table(table)
 
-    segs_all = highlight(lines)
+    segs_all = highlight(lines, palette)
     for i in range(n):
         row = table.rows[i]
         first, last = i == 0, i == n - 1
@@ -380,13 +421,14 @@ def add_block(doc, heading, code_text, lang='python', gap=6.6):
         prep_cell(code_cell, CODE_COL_PT, (top, PAD_LEFT, bottom, PAD_RIGHT),
                   bordered=True,
                   borders=('top' if first else None, 'left',
-                           'bottom' if last else None, 'right'))
+                           'bottom' if last else None, 'right'),
+                  palette=palette)
 
         p = num_cell.paragraphs[0]
         p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         code_para(p)
         style_run(p.add_run(str(i + 1)), 'Times New Roman', NUM_SIZE,
-                  color=NUM_COLOR)
+                  color=palette.line_number)
 
         p = code_cell.paragraphs[0]
         code_para(p)
@@ -400,16 +442,16 @@ def add_block(doc, heading, code_text, lang='python', gap=6.6):
 
 
 def build(code_text, heading, out='代码排版.docx', lang='python',
-          title='附录 2：核心代码'):
+          title='附录 2：核心代码', theme='default'):
     doc = Document()
     _setup_doc(doc)
     add_title(doc, title)
-    add_block(doc, heading, code_text, lang)
+    add_block(doc, heading, code_text, lang, theme=theme)
     doc.save(out)
     return out
 
 
-def build_many(blocks, out, title=None, base=None):
+def build_many(blocks, out, title=None, base=None, theme='default'):
     """blocks = [(heading, code_text, lang), ...]；base 传已有 docx 时在其后追加。"""
     doc = Document(base) if base else Document()
     if not base:
@@ -417,7 +459,7 @@ def build_many(blocks, out, title=None, base=None):
         if title:
             add_title(doc, title)
     for heading, code_text, lang in blocks:
-        add_block(doc, heading, code_text, lang)
+        add_block(doc, heading, code_text, lang, theme=theme)
     doc.save(out)
     return out
 
@@ -427,13 +469,15 @@ if __name__ == '__main__':
     usage = (
         '用法：python scripts/code2docx.py 代码文件 "文件名：说明" [python|matlab]\n'
         '      python scripts/code2docx.py --text "代码文本" "说明" [python|matlab]\n'
-        '选项：--out 结果.docx  --append 已有.docx  --title 文档标题'
+        '选项：--out 结果.docx  --append 已有.docx  --title 文档标题\n'
+        f'配色：--theme {" | ".join(THEMES)}（默认 default）'
     )
     if args in (['-h'], ['--help']):
         print(usage)
         sys.exit(0)
 
     out = append = title = text_inline = None
+    theme = 'default'
     if '--text' in args:
         k = args.index('--text'); text_inline = args[k + 1]; del args[k:k + 2]
     if '--title' in args:
@@ -442,6 +486,13 @@ if __name__ == '__main__':
         k = args.index('--out'); out = args[k + 1]; del args[k:k + 2]
     if '--append' in args:
         k = args.index('--append'); append = args[k + 1]; del args[k:k + 2]
+    if '--theme' in args:
+        k = args.index('--theme')
+        choices = '、'.join(THEMES)
+        if k + 1 == len(args) or args[k + 1] not in THEMES:
+            sys.exit(f'请为 --theme 指定以下配色之一：{choices}')
+        theme = args[k + 1]
+        del args[k:k + 2]
     if not args and text_inline is None:
         sys.exit(usage)
     if text_inline is not None:          # 直接给代码文本
@@ -457,7 +508,7 @@ if __name__ == '__main__':
             ('matlab' if os.path.splitext(src)[1].lower() == '.m' else 'python')
     out = out or os.path.splitext(os.path.basename(src))[0] + '_排版.docx'
     if append:
-        print(build_many([(head, text, lang)], out, base=append))
+        print(build_many([(head, text, lang)], out, base=append, theme=theme))
     else:
         print(build(text, head, out, lang=lang,
-                    title=title or '附录 2：核心代码'))
+                    title=title or '附录 2：核心代码', theme=theme))
