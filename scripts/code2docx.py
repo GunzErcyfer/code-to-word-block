@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-把代码文件（.py/.m/任意文本）排成 LaTeX listings 风格的 Word 代码块：
+把源码文件或代码文本排成 LaTeX listings 风格的 Word 代码块：
 行号在细边框外右侧对齐，中文宋体、西文等宽，可用 --theme 选择配色。
 
 用法：
-    python code2docx.py 代码.py "文件名：说明"            # 新建，自动判断 .py/.m
+    python code2docx.py 代码.c "文件名：说明"             # 自动按文件后缀识别语言
     python code2docx.py 代码.m "文件名：说明" --out 结果.docx
     python code2docx.py 代码.m "文件名：说明" --append 已有.docx   # 接在文档末尾
-语言可显式指定：python / matlab
+用 --lang cpp 可将 .h 文件明确按 C++ 排版。
 """
 import os
 import re
@@ -21,6 +21,42 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
+from pygments.lexers import get_lexer_by_name
+from pygments.token import Comment, Keyword, Name, Operator, String
+
+LANGUAGE_EXTENSIONS = {
+    'python': ('.py', '.pyw'),
+    'matlab': ('.m',),
+    'c': ('.c', '.h'),
+    'cpp': ('.cpp', '.cc', '.cxx', '.hpp', '.hh', '.hxx'),
+    'javascript': ('.js', '.mjs', '.cjs'),
+    'typescript': ('.ts', '.mts', '.cts'),
+    'jsx': ('.jsx',),
+    'tsx': ('.tsx',),
+    'bash': ('.sh', '.bash'),
+    'powershell': ('.ps1', '.psm1', '.psd1'),
+    'batch': ('.bat', '.cmd'),
+    'json': ('.json',),
+    'yaml': ('.yaml', '.yml'),
+    'toml': ('.toml',),
+    'html': ('.html', '.htm'),
+    'css': ('.css',),
+    'xml': ('.xml',),
+    'text': ('.txt',),
+}
+LANGUAGE_BY_EXTENSION = {
+    extension: language
+    for language, extensions in LANGUAGE_EXTENSIONS.items()
+    for extension in extensions
+}
+LANGUAGE_ALIASES = {
+    'octave': 'matlab',
+    'c++': 'cpp',
+    'shell': 'bash',
+    'pwsh': 'powershell',
+    'dosbatch': 'batch',
+    'plain': 'text',
+}
 
 # ---------------------------------------------------------------- 版式常量
 CODE_FONT = 'Consolas'   # 原稿是 DejaVu Sans Mono；Consolas 是 Office 自带等宽字体
@@ -282,6 +318,53 @@ def highlight_matlab(lines, palette=DEFAULT_PALETTE):
     return out
 
 
+def resolve_language(language):
+    name = language.strip().lower().lstrip('.')
+    name = LANGUAGE_ALIASES.get(name, LANGUAGE_BY_EXTENSION.get('.' + name, name))
+    if name not in LANGUAGE_EXTENSIONS:
+        raise ValueError(f'不支持的语言 {language!r}。可用语言：{"、".join(LANGUAGE_EXTENSIONS)}')
+    return name
+
+
+def token_color(token, palette):
+    if token in String or token in Comment.PreprocFile:
+        return palette.string
+    if token in Comment.Preproc or token in Keyword or token in Operator.Word:
+        return palette.keyword
+    if token in Name.Builtin or token in Name.Tag or token in Name.Attribute:
+        return palette.keyword
+    if token in Comment:
+        return palette.comment
+    return palette.text
+
+
+def highlight_code(lines, language, palette):
+    if language == 'python':
+        return highlight_python(lines, palette)
+    if language == 'matlab':
+        return highlight_matlab(lines, palette)
+    if language == 'text':
+        return [[(line, palette.text)] if line else [] for line in lines]
+
+    # Lex the whole block so multiline comments and strings keep their state.
+    # The added newline lets line-oriented lexers classify the final line.
+    source = '\n'.join(lines) + '\n'
+    lexer = get_lexer_by_name(language)
+    tokens = list(lexer.get_tokens_unprocessed(source))
+    if ''.join(value for _, _, value in tokens) != source:
+        return [[(line, palette.text)] if line else [] for line in lines]
+
+    rows = [[]]
+    for _, token, value in tokens:
+        first, *rest = value.split('\n')
+        color = token_color(token, palette)
+        if first:
+            rows[-1].append((first, color))
+        for piece in rest:
+            rows.append([(piece, color)] if piece else [])
+    return rows[:-1]
+
+
 # ---------------------------------------------------------------- 表格
 def prep_table(table):
     tblPr = table._tbl.tblPr
@@ -387,9 +470,9 @@ def add_block(doc, heading, code_text, lang='python', gap=6.6, theme='default'):
     """追加一个「标题 + 带行号的代码框」。每行代码都是独立表格行，
     行号永远贴着自己那一行，单倍行距下中文行被撑高也不会错位。"""
     palette = THEMES[theme]
-    lines = code_text.replace('\t', '    ').rstrip('\n').split('\n')
-    highlight = highlight_matlab if lang.lower() in ('matlab', 'm', 'octave') \
-        else highlight_python
+    normalized = code_text.replace('\r\n', '\n').replace('\r', '\n').replace('\t', '    ')
+    lines = normalized.rstrip('\n').split('\n')
+    segs_all = highlight_code(lines, resolve_language(lang), palette)
 
     p = doc.add_paragraph()
     p.paragraph_format.keep_with_next = True     # 标题与代码框同页
@@ -410,7 +493,6 @@ def add_block(doc, heading, code_text, lang='python', gap=6.6, theme='default'):
     table.autofit = False
     prep_table(table)
 
-    segs_all = highlight(lines, palette)
     for i in range(n):
         row = table.rows[i]
         first, last = i == 0, i == n - 1
@@ -464,51 +546,64 @@ def build_many(blocks, out, title=None, base=None, theme='default'):
     return out
 
 
-if __name__ == '__main__':
-    args = sys.argv[1:]
+def main(args):
     usage = (
-        '用法：python scripts/code2docx.py 代码文件 "文件名：说明" [python|matlab]\n'
-        '      python scripts/code2docx.py --text "代码文本" "说明" [python|matlab]\n'
-        '选项：--out 结果.docx  --append 已有.docx  --title 文档标题\n'
+        '用法：python scripts/code2docx.py 代码文件 "文件名：说明" [语言]\n'
+        '      python scripts/code2docx.py --text "代码文本" "说明" [语言]\n'
+        '选项：--lang 语言  --out 结果.docx  --append 已有.docx  --title 文档标题\n'
+        f'语言：{" | ".join(LANGUAGE_EXTENSIONS)}\n'
         f'配色：--theme {" | ".join(THEMES)}（默认 default）'
     )
     if args in (['-h'], ['--help']):
         print(usage)
-        sys.exit(0)
+        return
 
-    out = append = title = text_inline = None
-    theme = 'default'
-    if '--text' in args:
-        k = args.index('--text'); text_inline = args[k + 1]; del args[k:k + 2]
-    if '--title' in args:
-        k = args.index('--title'); title = args[k + 1]; del args[k:k + 2]
-    if '--out' in args:
-        k = args.index('--out'); out = args[k + 1]; del args[k:k + 2]
-    if '--append' in args:
-        k = args.index('--append'); append = args[k + 1]; del args[k:k + 2]
-    if '--theme' in args:
-        k = args.index('--theme')
-        choices = '、'.join(THEMES)
-        if k + 1 == len(args) or args[k + 1] not in THEMES:
-            sys.exit(f'请为 --theme 指定以下配色之一：{choices}')
-        theme = args[k + 1]
-        del args[k:k + 2]
-    if not args and text_inline is None:
+    options = {}
+    positional = []
+    arguments = iter(args)
+    for argument in arguments:
+        flag, equals, value = argument.partition('=')
+        if flag not in ('--text', '--title', '--out', '--append', '--theme', '--lang'):
+            positional.append(argument)
+            continue
+        if not equals:
+            value = next(arguments, None)
+        if value is None:
+            sys.exit(f'{flag} 需要一个值。')
+        options[flag] = value
+
+    theme = options.get('--theme', 'default')
+    if theme not in THEMES:
+        sys.exit(f'请为 --theme 指定以下配色之一：{"、".join(THEMES)}')
+    text_inline = options.get('--text')
+    if not positional and text_inline is None:
         sys.exit(usage)
-    if text_inline is not None:          # 直接给代码文本
+    if text_inline is not None:
         src = 'code'
         text = text_inline
-        head = args[0] if args else '代码片段'
-        lang = args[1] if len(args) > 1 else 'python'
+        head = positional[0] if positional else '代码片段'
+        inferred = 'python'
+        positional_language = positional[1] if len(positional) > 1 else None
     else:
-        src = args[0]
-        text = open(src, encoding='utf-8').read()
-        head = args[1] if len(args) > 1 else os.path.basename(src) + '：代码'
-        lang = args[2] if len(args) > 2 else \
-            ('matlab' if os.path.splitext(src)[1].lower() == '.m' else 'python')
-    out = out or os.path.splitext(os.path.basename(src))[0] + '_排版.docx'
+        src = positional[0]
+        with open(src, encoding='utf-8-sig') as source:
+            text = source.read()
+        head = positional[1] if len(positional) > 1 else os.path.basename(src) + '：代码'
+        inferred = LANGUAGE_BY_EXTENSION.get(os.path.splitext(src)[1].lower(), 'python')
+        positional_language = positional[2] if len(positional) > 2 else None
+    try:
+        lang = resolve_language(options.get('--lang', positional_language or inferred))
+    except ValueError as error:
+        sys.exit(str(error))
+
+    out = options.get('--out') or os.path.splitext(os.path.basename(src))[0] + '_排版.docx'
+    append = options.get('--append')
     if append:
         print(build_many([(head, text, lang)], out, base=append, theme=theme))
     else:
         print(build(text, head, out, lang=lang,
-                    title=title or '附录 2：核心代码', theme=theme))
+                    title=options.get('--title') or '附录 2：核心代码', theme=theme))
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

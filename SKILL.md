@@ -1,25 +1,38 @@
 ---
 name: "code-to-word-block"
-description: "把代码文本和 .py/.m 源文件排成有框外行号的 Word 代码块，可新建或追加到已有 docx。支持默认、VS Code 深色、PyCharm 浅色和暖纸色。用户要求排版代码附录、转换源码或指定代码块配色时使用。"
+description: "把 Python、MATLAB、C/C++、前端、Shell 或配置代码排成有框外行号和语法着色的 Word 代码块，可选配色并追加到已有 docx。用户要求排版代码附录、转换源码或指定语言和配色时使用。"
 ---
 
 # 代码转 Word 代码块（LaTeX listings 风格）
 
-把一段代码文本或 `.py` / `.m` 源文件排成 Word 里的代码块，行号在细边框外右侧对齐，中文宋体，西文等宽。可新建文档，也可直接追加到已有 `.docx` 末尾。
+把代码文本或源码文件排成 Word 里的代码块，行号在细边框外右侧对齐，中文宋体，西文等宽。可新建文档，也可直接追加到已有 `.docx` 末尾。
 
 ## 什么时候用
 
 - 用户要把代码放进 Word 论文/报告的附录，要求"像论文里那样"的代码块
-- 用户给了 `.py` / `.m` / 其他源码文件，让你"排成代码块""做成附录"
+- 用户给了源码、脚本或配置文件，让你"排成代码块""做成附录"
 - 用户要把多段代码接在同一个 Word 文档里，每段带小标题
 
 ## 环境
 
-使用 Python 3。当前环境缺少依赖时，在技能目录安装 [requirements.txt](requirements.txt) 中的版本：
+使用 Python 3.9 或更新版本。当前环境缺少依赖时，在技能目录安装 [requirements.txt](requirements.txt) 中的版本：
 
 ```bash
 python -m pip install -r requirements.txt
 ```
+
+## 在对话中指定语言
+
+明确指定时传入 `--lang <语言>`。例如「把这个 .h 按 C++ 排版」用 `--lang cpp`，「用暖纸色排版这段 PowerShell」用 `--lang powershell --theme warm-paper`。
+
+- Python `python`，MATLAB / Octave `matlab`
+- C `c`，C++ `cpp`
+- JavaScript `javascript`，TypeScript `typescript`，JSX `jsx`，TSX `tsx`
+- Bash `bash`，PowerShell `powershell`，Windows 批处理 `batch`
+- JSON `json`，YAML `yaml`，TOML `toml`
+- HTML `html`，CSS `css`，XML `xml`，纯文本 `text`
+
+文件输入默认按[后缀表](README.md#支持的语言和文件)识别，`.h` 默认按 C。对话给了代码文本并说出语言时，传入对应的 `--lang`。如果希望原样排版，可以传入 `--lang text`。源码文件使用 UTF-8。
 
 ## 在对话中选择配色
 
@@ -41,8 +54,11 @@ python -m pip install -r requirements.txt
 在技能目录运行以下命令。Windows 也可以使用 `py` 启动 Python：
 
 ```bash
-# 源码文件（.m 自动按 MATLAB 着色，.py 按 Python）
-python scripts/code2docx.py 代码.m "文件名：中文说明"
+# 从文件后缀识别语言
+python scripts/code2docx.py main.c "main.c：舵机控制"
+
+# 手动指定语言，覆盖 .h 的 C 默认值
+python scripts/code2docx.py driver.h "driver.h：C++ 接口" --lang cpp --theme vscode-dark
 
 # 直接给代码文本
 python scripts/code2docx.py --text "clear;clc;
